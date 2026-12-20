@@ -1,0 +1,28 @@
+[project]
+name = "fedinet"
+version = "0.1.0"
+description = "Collect follow graphs from the fediverse"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "httpx>=0.29,<0.30",
+    "protego>=0.4",
+    "rich>=15",
+    "typer>=0.29",
+]
+
+[project.scripts]
+fedinet = "fedinet.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=9", "respx>=0.23", "ruff>=0.17"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
