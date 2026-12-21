@@ -2,6 +2,7 @@ import asyncio
 import fcntl
 import os
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -15,8 +16,13 @@ from .client import Client
 from .crawl import Crawler
 from .db import Database
 from .models import FetchFailed, normalize_acct
+from .recommend import NoFollows
+from .recommend import recommend as compute
+from .report import build, render
 
-app = typer.Typer(no_args_is_help=True, help="fediverse のフォローグラフを収集します。")
+app = typer.Typer(
+    no_args_is_help=True, help="fediverse のフォローグラフを収集し、おすすめを出します。"
+)
 console = Console()
 
 LABELS = {
@@ -134,6 +140,47 @@ async def _fetch(
             progress.update(task, description="フォロー先", total=limit, completed=0)
             await crawler.crawl(seed_id, limit)
     console.print("終了しました。同じコマンドで続きを取得できます。")
+
+
+@app.command()
+def recommend(
+    acct: Annotated[str, typer.Argument(help="おすすめを受け取るアカウント (fetch の起点)")],
+    db: DbOption = DEFAULT_DB,
+    output: Annotated[Path, typer.Option("--output", "-o", help="出力する HTML ファイル")] = Path(
+        "data/recommend.html"
+    ),
+    limit: Annotated[int, typer.Option(min=1, max=200, help="方式ごとの人数")] = 50,
+) -> None:
+    """おすすめのアカウントとその周辺のグラフを、ブラウザで見られる HTML に書き出します。
+
+    収集済みのデータだけを使い、通信はしません。
+    """
+    try:
+        acct = normalize_acct(acct)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+    if not db.exists():
+        console.print(f"[red]データベースがありません: {escape(str(db))}[/]")
+        raise typer.Exit(1)
+    database = Database(db)
+    try:
+        row = database.conn.execute("SELECT id FROM accounts WHERE acct = ?", (acct,)).fetchone()
+        if not row:
+            raise NoFollows
+        result = compute(database.conn, row["id"], limit)
+        page = render(build(database.conn, result, datetime.now()))
+    except NoFollows:
+        console.print(f"[red]{escape(acct)} のフォロー一覧がありません。[/]")
+        console.print(f"先に fedinet fetch @{escape(acct)} を実行してください。")
+        raise typer.Exit(1) from None
+    finally:
+        database.close()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(page, encoding="utf-8")
+    console.print(
+        f"協調フィルタリング {len(result.collaborative)}人、人気順 {len(result.popular)}人を "
+        f"{escape(str(output))} に書き出しました。"
+    )
 
 
 @app.command()

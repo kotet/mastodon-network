@@ -1,6 +1,6 @@
 # fedinet
 
-fediverse のフォローグラフを集める CLI です。起点のアカウントからフォロー先を幅優先でたどり、
+fediverse のフォローグラフを集め、おすすめのアカウントを出す CLI です。起点のアカウントからフォロー先を幅優先でたどり、
 各ユーザーの所属サーバーから取得して SQLite に蓄積します。設計の背景は [docs/research.md](docs/research.md) にあります。
 
 ## 使い方
@@ -10,6 +10,7 @@ uv sync
 uv run fedinet fetch @user@example.com --limit 10   # まず少人数で試す
 uv run fedinet fetch @user@example.com              # Ctrl+C で止めるまで取得 (再開可)
 uv run fedinet status                               # 蓄積状況
+uv run fedinet recommend @user@example.com          # おすすめを HTML に出力
 ```
 
 ホップ数の上限はなく、止めるまで範囲が広がり続けます。サーバー間は並列に進み、各サーバーの中では起点に
@@ -23,6 +24,22 @@ uv run fedinet status                               # 蓄積状況
 ```sh
 read -rs FEDINET_TOKEN && export FEDINET_TOKEN
 ```
+
+### おすすめ
+
+`recommend` は収集済みのデータだけで計算し、`data/recommend.html` (`--output` で変更可) を書き出します。
+ブラウザで開くと、おすすめの一覧と、あなたの周辺のフォロー関係をグラフで見られます。
+
+- **協調フィルタリング**: フォローの傾向が似ている100人が、よくフォローしている人
+- **人気順**: 収集したデータの中で、フォロワーが多い人
+
+一覧とグラフは、言語とクラスタで絞り込めます。グラフの色分けも、区分・言語・クラスタから選べます。
+
+- **言語**: 表示名と自己紹介からの推定。短い自己紹介などは「不明」になる
+- **クラスタ**: 表示中の人のうち、互いによくフォローし合うまとまり (Louvain 法)。名前は中心にいる人から付ける
+
+フォロー済みの人、bot、`discoverable` が 1 でない人は候補に出しません。グラフに出す「似た人」も
+`discoverable` が 1 の人だけです。HTML にはあなたのフォロー先が含まれるため、公開する場合は注意してください。
 
 ## サーバーへの配慮
 

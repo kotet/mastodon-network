@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta name="referrer" content="no-referrer">
+<title>おすすめのアカウント - fedinet</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --plane: #f9f9f9; --ink: #191919; --muted: #666666;
+  --line: #e7e7e7; --axis: #c2c2c2; --hover: #f0f0f0;
+  --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; --c8: #ec4647;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #191919; --plane: #0b0b0b; --ink: #efefef; --muted: #9c9c9c;
+    --line: #303030; --axis: #474747; --hover: #262626;
+    --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef; --c8: #eb6263;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; height: 100dvh; display: grid; grid-template: auto minmax(0, 1fr) / 360px minmax(0, 1fr);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--plane);
+}
+header { grid-column: 1 / -1; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+h1 { margin: 0; font-size: 17px; }
+h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+h3 { margin: 16px 0 4px; font-size: 13px; }
+p { margin: 0; }
+.muted { color: var(--muted); font-size: 12px; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--c1); outline-offset: -2px; }
+#side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--surface); }
+#tabs { display: flex; border-bottom: 1px solid var(--line); }
+#tabs button { flex: 1; padding: 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); }
+#tabs button[aria-selected=true] { color: var(--ink); border-color: var(--c2); font-weight: 600; }
+#controls { padding: 10px 16px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+#controls input[type=search] { width: 100%; padding: 6px 8px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); }
+#list { flex: 1; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+#list button { display: grid; grid-template-columns: 28px 1fr; width: 100%; padding: 8px 16px; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; }
+#list button:hover, .people button:hover { background: var(--hover); }
+#list button[aria-current=true] { background: var(--hover); box-shadow: inset 3px 0 var(--c2); }
+#list .rank { color: var(--muted); font-variant-numeric: tabular-nums; }
+#list .body { min-width: 0; }
+#list .body > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#list strong { font-weight: 600; }
+#empty { padding: 16px; }
+main { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+canvas.over { cursor: pointer; }
+#key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+#legend { position: absolute; left: 12px; top: 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12px; max-width: calc(100% - 24px); }
+#legend span { display: flex; align-items: center; gap: 5px; }
+#legend select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--axis); border-radius: 4px; }
+svg.mark { flex: none; width: 12px; height: 12px; vertical-align: -1px; }
+#filters summary { cursor: pointer; }
+#filters > div { max-height: 38dvh; overflow-y: auto; }
+#filters h3 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chips button { max-width: 100%; padding: 2px 9px; border: 1px solid var(--axis); border-radius: 99px; background: none; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chips button:hover { background: var(--hover); }
+.chips button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+#reset { margin-top: 4px; padding: 0; border: 0; background: none; color: var(--c1); font-size: 12px; text-decoration: underline; }
+#reset[hidden] { display: none; }
+#zoom { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 4px; }
+#zoom button { min-width: 32px; height: 32px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); }
+#detail { position: absolute; right: 12px; top: 12px; bottom: 12px; width: 320px; max-width: calc(100% - 24px); overflow-y: auto; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+#detail[hidden] { display: none; }
+#close { float: right; border: 0; background: none; padding: 0 4px; font-size: 18px; line-height: 1; }
+#detail a { color: var(--c1); overflow-wrap: anywhere; }
+#detail .note { margin: 10px 0; white-space: pre-line; overflow-wrap: anywhere; }
+#detail dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 0; }
+#detail dt { color: var(--muted); }
+#detail dd { margin: 0; }
+.people { margin: 0; padding: 0; list-style: none; }
+.people button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; border: 0; border-radius: 4px; background: none; text-align: left; }
+.people span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) {
+  body { height: auto; display: block; }
+  #side { border-right: 0; }
+  #list { max-height: 45dvh; }
+  main { height: 80dvh; }
+  #detail { top: auto; max-height: 60%; width: auto; left: 12px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <p class="muted" id="summary"></p>
+</header>
+<section id="side" aria-label="おすすめ">
+  <div id="tabs" role="tablist">
+    <button role="tab" id="tab-collaborative" aria-controls="list" data-method="collaborative">協調フィルタリング</button>
+    <button role="tab" id="tab-popular" aria-controls="list" data-method="popular">人気順</button>
+  </div>
+  <div id="controls">
+    <p class="muted" id="explain"></p>
+    <input type="search" id="search" placeholder="名前・自己紹介で検索" aria-label="名前・自己紹介で検索">
+    <label><input type="checkbox" id="active"> 1年以上活動のない人を隠す</label>
+    <details id="filters">
+      <summary></summary>
+      <div></div>
+    </details>
+  </div>
+  <ol id="list" role="tabpanel"></ol>
+</section>
+<main>
+  <canvas id="canvas" role="img" aria-label="フォロー関係のグラフ。各アカウントのつながりは、一覧から選ぶと文字で表示されます。"></canvas>
+  <div id="legend">
+    <label>色分け <select id="color">
+      <option value="kind">区分</option>
+      <option value="language">言語</option>
+      <option value="cluster">クラスタ</option>
+    </select></label>
+    <div id="key"></div>
+  </div>
+  <div id="zoom">
+    <button data-zoom="1.4" aria-label="拡大">+</button>
+    <button data-zoom="0.7" aria-label="縮小">−</button>
+    <button data-zoom="0">全体を表示</button>
+  </div>
+  <aside id="detail" aria-label="アカウントの詳細" hidden></aside>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("data").textContent);
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, className) => {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;  // never innerHTML: profiles are untrusted
+  if (className) e.className = className;
+  return e;
+};
+const number = (n) => n == null ? "不明" : n.toLocaleString("ja-JP");
+const KINDS = { seed: "起点", following: "フォロー中", rec: "おすすめ", similar: "フォローの傾向が似た人" };
+const METHODS = {
+  collaborative: `フォローの傾向が似ている${data.neighbors}人が、よくフォローしている人です。`,
+  popular: "収集したデータ全体で、フォローされている数が多い順です。",
+};
+
+const languageNames = new Intl.DisplayNames(["ja"], { type: "language" });
+const languageLabel = (code) => code === "zh" ? "中国語・漢字のみ" : code ? languageNames.of(code) : "不明";
+const clusterLabel = (i) => i == null ? "なし" : `${i + 1}: ${data.clusters[i].slice(0, 2).map((n) => n.replace(/:\w+:/g, "").trim() || n).join("、")} など`;
+
+const nodes = data.nodes.map((n, i) => ({ ...n, i, out: [], in: [], x: 0, y: 0, vx: 0, vy: 0 }));
+for (const [s, t] of data.edges) { nodes[s].out.push(nodes[t]); nodes[t].in.push(nodes[s]); }
+const seed = nodes[0];
+const yearAgo = new Date(data.generated.replace(" ", "T"));
+yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+const dormant = (n) => n.last != null && new Date(n.last) < yearAgo;
+
+let method = "collaborative", selected = null, hovered = null;
+let visible = [], links = [], colors = {};
+const kindOf = (n) => n[method] ? "rec" : n.kind;
+
+// What nodes can be filtered and colored by. An option's position fixes its color and shape;
+// null (unknown) and anything past the eighth are gray.
+const tally = {};
+for (const n of nodes) if (n !== seed && n.language) tally[n.language] = (tally[n.language] || 0) + 1;
+const DIMENSIONS = {
+  kind: { title: "区分", of: kindOf, label: (k) => KINDS[k], options: ["following", "rec", "similar"] },
+  language: { title: "言語", of: (n) => n.language, label: languageLabel,
+    options: [...Object.keys(tally).sort((a, b) => tally[b] - tally[a] || (a < b ? -1 : 1)), null] },
+  cluster: { title: "クラスタ", of: (n) => n.cluster, label: clusterLabel, options: [...data.clusters.keys(), null] },
+};
+const filters = { kind: new Set(), language: new Set(), cluster: new Set() };  // empty: everything
+const passes = (n, ...names) => names.every((d) => !filters[d].size || filters[d].has(DIMENSIONS[d].of(n)));
+let colorBy = "kind";
+const slot = (dimension, value) => {
+  const i = value == null ? -1 : DIMENSIONS[dimension].options.indexOf(value);
+  return i < 8 ? i : -1;
+};
+const colorOf = (n) => {
+  if (n === seed) return colors.seed;
+  const i = slot(colorBy, DIMENSIONS[colorBy].of(n));
+  return i < 0 ? colors.muted : colors.slots[i];
+};
+// Shapes back up the colors, which are only told apart reliably up to three at a time.
+const shapeOf = (n) => n === seed || colorBy === "kind" ? 0 : Math.max(0, slot(colorBy, DIMENSIONS[colorBy].of(n)));
+const SHAPES = [null, [4, 45, 1.2], [3, -90, 1.35], [4, 0, 1.25], [3, 90, 1.35], [5, -90, 1.15], [6, 0, 1.1], [10, -90, 1.4]];
+function corners(shape, r) {
+  const [count, turn, scale] = SHAPES[shape];
+  return Array.from({ length: count }, (_, i) => {
+    const a = (turn + 360 / count * i) * Math.PI / 180, d = r * scale * (count === 10 && i % 2 ? 0.5 : 1);
+    return [d * Math.cos(a), d * Math.sin(a)];
+  });
+}
+function mark(color, shape, title) {
+  const svg = (tag, attributes) => {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v);
+    return e;
+  };
+  const root = svg("svg", { viewBox: "-7 -7 14 14", class: "mark", "aria-hidden": "true" });
+  root.append(shape ? svg("polygon", { points: corners(shape, 4.8).join(" "), fill: color }) : svg("circle", { r: 4.8, fill: color }));
+  if (title) { const t = svg("title", {}); t.textContent = title; root.append(t); }
+  return root;
+}
+const markOf = (n) => mark(colorOf(n), shapeOf(n), n === seed ? KINDS.seed : DIMENSIONS[colorBy].label(DIMENSIONS[colorBy].of(n)));
+const matches = (n) => {
+  const q = $("search").value.trim().toLowerCase();
+  return !q || `${n.name}\n${n.acct}\n${n.note}`.toLowerCase().includes(q);
+};
+const listed = () => nodes
+  .filter((n) => n[method] && passes(n, "language", "cluster") && matches(n) && !($("active").checked && dormant(n)))
+  .sort((a, b) => a[method] - b[method]);
+
+// --- Side list ---
+
+function reason(n) {
+  if (method === "popular") return `観測した${number(n.seen)}人がフォロー`;
+  return `似た人のうち${n.bySimilar}人、フォロー中の${n.byFollowing}人がフォロー`;
+}
+
+function renderList() {
+  const items = listed();
+  $("list").replaceChildren(...items.map((n) => {
+    const button = el("button"), body = el("span", null, "body");
+    button.append(el("span", n[method], "rank"), body);
+    const name = el("strong", n.name);
+    if (colorBy !== "kind") name.prepend(markOf(n), " ");
+    body.append(name, el("span", "@" + n.acct, "muted"), el("span", reason(n), "muted"));
+    button.setAttribute("aria-current", n === selected);
+    button.onclick = () => select(n, true);
+    const li = el("li");
+    li.append(button);
+    return li;
+  }));
+  if (!items.length) {
+    const empty = el("li", "条件に合う人がいません。", "muted");
+    empty.id = "empty";
+    $("list").append(empty);
+  }
+}
+
+// --- Detail panel ---
+
+function people(title, list) {
+  const inGraph = list.filter((n) => visible.includes(n)).sort((a, b) => b.seen - a.seen);
+  if (!inGraph.length) return [];
+  const ul = el("ul", null, "people");
+  for (const n of inGraph) {
+    const button = el("button"), li = el("li");
+    button.append(markOf(n), el("span", n.name));
+    button.title = "@" + n.acct;
+    button.onclick = () => select(n, true);
+    li.append(button);
+    ul.append(li);
+  }
+  return [el("h3", `${title} (表示中の${inGraph.length}人)`), ul];
+}
+
+function renderDetail() {
+  const box = $("detail"), n = selected;
+  box.hidden = !n;
+  if (!n) return;
+  const close = el("button", "×"), link = el("a", "@" + n.acct), facts = el("dl");
+  close.id = "close";
+  close.setAttribute("aria-label", "閉じる");
+  close.onclick = () => select(null);
+  if (n.url) { link.href = n.url; link.target = "_blank"; link.rel = "noopener noreferrer"; }
+  const fact = (k, v) => facts.append(el("dt", k), el("dd", v));
+  fact("区分", KINDS[kindOf(n)]);
+  fact("言語 (推定)", languageLabel(n.language));
+  if (n !== seed) fact("クラスタ", clusterLabel(n.cluster));
+  if (n.collaborative) fact("協調フィルタリング", `${n.collaborative}位`);
+  if (n.popular) fact("人気順", `${n.popular}位`);
+  fact("フォロワー", number(n.followers));
+  fact("フォロー", number(n.following));
+  fact("最終活動", n.last ? n.last + (dormant(n) ? " (1年以上前)" : "") : "不明");
+  fact("観測フォロワー", `${number(n.seen)}人`);
+  if (n !== seed) {
+    fact("フォロー中の人から", `${n.byFollowing}人`);
+    fact("似た人から", `${n.bySimilar}人`);
+  }
+  box.replaceChildren(close, el("h2", n.name), link);
+  if (n.note) box.append(el("p", n.note, "note"));
+  box.append(facts, ...people("この人をフォロー", n.in), ...people("この人のフォロー先", n.out));
+  box.scrollTop = 0;
+}
+
+// --- Graph: a small force simulation, so the file needs no library ---
+
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+const view = { x: 0, y: 0, k: 1 };
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let width = 0, height = 0, heat = 0, frame = 0, autoFit = true;
+const radius = (n) => n === seed ? 11 : 4 + Math.min(6, Math.sqrt(n.degree) * 0.7);
+
+nodes.forEach((n, i) => {  // sunflower: deterministic, so the same data gives the same picture
+  const r = 24 * Math.sqrt(i), a = i * 2.39996;
+  n.x = r * Math.cos(a); n.y = r * Math.sin(a);
+});
+
+function rebuild() {
+  visible = nodes.filter((n) => n === seed || (kindOf(n) && passes(n, "kind", "language", "cluster")
+    && !(n[method] && $("active").checked && dormant(n))));
+  const set = new Set(visible);
+  links = data.edges.map(([s, t]) => [nodes[s], nodes[t]]).filter(([s, t]) => set.has(s) && set.has(t));
+  for (const n of visible) n.degree = 0;
+  for (const [s, t] of links) { s.degree++; t.degree++; }
+  if (selected && !set.has(selected)) selected = null;
+  hovered = null;
+  heat = 1;
+  autoFit = true;
+  if (still.matches) { while (heat > 0.01) step(); }
+  renderFilters(); renderLegend(); renderList(); renderDetail(); draw();
+}
+
+const REACH = 260;  // without a limit, people with no ties drift far away and shrink the rest
+function step() {
+  for (let i = 0; i < visible.length; i++) {
+    const a = visible[i];
+    for (let j = i + 1; j < visible.length; j++) {
+      const b = visible[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy;
+      if (d2 > REACH * REACH) continue;
+      const f = 2500 * heat / Math.max(d2, 100);
+      a.vx += dx * f; a.vy += dy * f; b.vx -= dx * f; b.vy -= dy * f;
+    }
+    a.vx -= a.x * 0.02 * heat; a.vy -= a.y * 0.02 * heat;
+  }
+  for (const [s, t] of links) {
+    const dx = t.x - s.x, dy = t.y - s.y, d = Math.hypot(dx, dy) || 1;
+    // Everyone hangs off the seed; a weak pull there lets the groups between them show.
+    const strength = (s === seed || t === seed ? 0.02 : 0.3 / Math.min(s.degree, t.degree)) * heat;
+    const f = (d - 110) / d * strength, share = s.degree / (s.degree + t.degree);
+    s.vx += dx * f * (1 - share); s.vy += dy * f * (1 - share);
+    t.vx -= dx * f * share; t.vy -= dy * f * share;
+  }
+  for (const n of visible) {
+    n.vx *= 0.6; n.vy *= 0.6;
+    if (n !== dragged) { n.x += n.vx; n.y += n.vy; }
+  }
+  heat *= 0.985;
+}
+
+function fit() {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const n of visible) { x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y); }
+  const top = $("legend").offsetHeight + 24, bottom = 56;  // keep clear of the overlays
+  view.k = Math.min(2, (width - 60) / (x1 - x0 + 40), (height - top - bottom) / (y1 - y0 + 40));
+  view.k = Math.max(view.k, 0.05);
+  view.x = width / 2 - (x0 + x1) / 2 * view.k;
+  view.y = (top + height - bottom) / 2 - (y0 + y1) / 2 * view.k;
+}
+
+function draw() {
+  if (!frame) frame = requestAnimationFrame(paint);
+}
+
+function paint() {
+  frame = 0;
+  if (!width || !height) return;
+  if (heat > 0.01 && !still.matches) { step(); draw(); }
+  if (autoFit) fit();
+  const ratio = devicePixelRatio || 1;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  const X = (n) => n.x * view.k + view.x, Y = (n) => n.y * view.k + view.y;
+  const focus = hovered || selected;
+  const near = focus && new Set([focus, ...focus.in, ...focus.out]);
+  const zoom = Math.min(1.6, Math.max(0.7, view.k));
+
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = colors.axis;
+  ctx.globalAlpha = focus ? 0.08 : 0.35;
+  ctx.beginPath();
+  for (const [s, t] of links) {
+    if (s === seed || t === seed) continue;  // shown by color already; drawn on selection
+    ctx.moveTo(X(s), Y(s)); ctx.lineTo(X(t), Y(t));
+  }
+  ctx.stroke();
+  if (focus) {
+    ctx.globalAlpha = 0.75;
+    ctx.strokeStyle = ctx.fillStyle = colors.muted;
+    for (const [s, t] of links) {
+      if (s !== focus && t !== focus) continue;
+      const a = Math.atan2(Y(t) - Y(s), X(t) - X(s)), r = radius(t) * zoom + 2;
+      const x = X(t) - Math.cos(a) * r, y = Y(t) - Math.sin(a) * r;
+      ctx.beginPath(); ctx.moveTo(X(s), Y(s)); ctx.lineTo(x, y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.lineTo(x - 7 * Math.cos(a - 0.4), y - 7 * Math.sin(a - 0.4));
+      ctx.lineTo(x - 7 * Math.cos(a + 0.4), y - 7 * Math.sin(a + 0.4));
+      ctx.fill();
+    }
+  }
+
+  const query = $("search").value.trim() !== "";
+  const dim = (n) => (near && !near.has(n)) || (!near && query && !matches(n));
+  for (const n of visible) {
+    ctx.globalAlpha = dim(n) ? 0.15 : 1;
+    const shape = shapeOf(n), r = radius(n) * zoom;
+    ctx.beginPath();
+    if (shape) { for (const [x, y] of corners(shape, r)) ctx.lineTo(X(n) + x, Y(n) + y); ctx.closePath(); }
+    else ctx.arc(X(n), Y(n), r, 0, 7);
+    ctx.fillStyle = colorOf(n); ctx.fill();
+    ctx.lineWidth = n === selected ? 3 : 1.5;
+    ctx.strokeStyle = n === selected ? colors.seed : colors.surface; ctx.stroke();
+  }
+
+  // Labels, most important first, skipping any that would overlap one already drawn.
+  const weight = (n) => (n === focus ? 1e6 : 0) + (n === seed ? 1e5 : 0)
+    + (n[method] ? 1e4 - n[method] * 10 : 0) + n.degree;
+  const boxes = [];
+  ctx.font = "12px system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  ctx.globalAlpha = 1;
+  for (const n of visible.filter((v) => !dim(v)).sort((a, b) => weight(b) - weight(a))) {
+    const x = X(n) + radius(n) * zoom + 4, y = Y(n);
+    if (x < -200 || x > width || y < 0 || y > height) continue;
+    const text = n.name.length > 20 ? [...n.name].slice(0, 19).join("") + "…" : n.name;
+    const w = ctx.measureText(text).width;
+    if (boxes.some((b) => x < b[0] + b[2] && b[0] < x + w && Math.abs(y - b[1]) < 15)) continue;
+    boxes.push([x, y, w]);
+    ctx.lineWidth = 3; ctx.strokeStyle = colors.surface; ctx.strokeText(text, x, y);
+    ctx.fillStyle = colors.seed; ctx.fillText(text, x, y);
+  }
+}
+
+function select(n, center = false) {
+  selected = n;
+  if (n && center) {
+    if (!visible.includes(n)) {  // the list ignores the kind filter
+      filters.kind.clear();
+      rebuild();
+      selected = n;
+    }
+    autoFit = false;
+    view.k = Math.max(view.k, 0.9);
+    const panel = innerWidth > 760 ? 340 : 0;
+    view.x = (width - panel) / 2 - n.x * view.k;
+    view.y = height / 2 - n.y * view.k;
+  }
+  for (const button of $("list").querySelectorAll("button[aria-current=true]")) button.setAttribute("aria-current", false);
+  const row = listed().indexOf(n);
+  if (row >= 0) {
+    const button = $("list").children[row].firstChild;
+    button.setAttribute("aria-current", true);
+    button.scrollIntoView({ block: "nearest" });
+  }
+  renderDetail(); draw();
+}
+
+// --- Pointer input: drag a node, pan, pinch or wheel to zoom ---
+
+const pointers = new Map();
+let dragged = null, moved = 0;
+const at = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+function pick([px, py]) {
+  let found = null, limit = 14;
+  for (const n of visible) {
+    const d = Math.hypot(n.x * view.k + view.x - px, n.y * view.k + view.y - py) - radius(n);
+    if (d < limit) { limit = d; found = n; }
+  }
+  return found;
+}
+function zoomAt([px, py], factor) {
+  const k = Math.min(6, Math.max(0.05, view.k * factor));
+  view.x = px - (px - view.x) * k / view.k;
+  view.y = py - (py - view.y) * k / view.k;
+  view.k = k;
+  autoFit = false;
+  draw();
+}
+canvas.onpointerdown = (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, at(e));
+  dragged = pointers.size === 1 ? pick(at(e)) : null;
+  if (pointers.size === 1) moved = 0;
+};
+canvas.onpointermove = (e) => {
+  const p = at(e), last = pointers.get(e.pointerId);
+  if (!last) {
+    const n = pick(p);
+    canvas.classList.toggle("over", !!n);
+    if (n !== hovered) { hovered = n; draw(); }
+    return;
+  }
+  const dx = p[0] - last[0], dy = p[1] - last[1];
+  moved += Math.hypot(dx, dy);
+  if (pointers.size === 2) {
+    const other = [...pointers].find(([id]) => id !== e.pointerId)[1];
+    const middle = [(p[0] + other[0]) / 2, (p[1] + other[1]) / 2];
+    zoomAt(middle, Math.hypot(p[0] - other[0], p[1] - other[1]) / (Math.hypot(last[0] - other[0], last[1] - other[1]) || 1));
+  } else if (moved > 4) {
+    autoFit = false;
+    if (dragged) { dragged.x += dx / view.k; dragged.y += dy / view.k; heat = Math.max(heat, still.matches ? 0 : 0.15); }
+    else { view.x += dx; view.y += dy; }
+    draw();
+  }
+  pointers.set(e.pointerId, p);
+};
+canvas.onpointerup = canvas.onpointercancel = (e) => {
+  pointers.delete(e.pointerId);
+  if (pointers.size) return;
+  if (e.type === "pointerup" && moved <= 4) select(pick(at(e)));
+  dragged = null;
+};
+canvas.onpointerleave = () => { if (hovered) { hovered = null; draw(); } };
+canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(at(e), Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+for (const button of $("zoom").children) {
+  button.onclick = () => {
+    const factor = +button.dataset.zoom;
+    if (factor) zoomAt([width / 2, height / 2], factor); else { autoFit = true; draw(); }
+  };
+}
+
+// --- Controls ---
+
+function renderLegend() {
+  const { of, label, options } = DIMENSIONS[colorBy];
+  const present = new Set(visible.filter((n) => n !== seed).map(of));
+  const key = (symbol, text) => { const e = el("span"); e.append(symbol, text); return e; };
+  const colored = options.filter((o) => present.has(o) && slot(colorBy, o) >= 0);
+  const gray = options.filter((o) => present.has(o) && slot(colorBy, o) < 0);
+  $("key").replaceChildren(key(mark(colors.seed, 0), KINDS.seed),
+    ...colored.map((o) => key(mark(colors.slots[slot(colorBy, o)], colorBy === "kind" ? 0 : slot(colorBy, o)), label(o))));
+  if (gray.length) $("key").append(key(mark(colors.muted, 0), gray.length > 1 ? "その他・不明" : label(gray[0])));
+}
+function renderFilters() {
+  const box = $("filters").lastElementChild, focus = document.activeElement?.dataset?.chip;
+  const shownNodes = nodes.filter((n) => n !== seed && kindOf(n));
+  box.replaceChildren(...Object.entries(DIMENSIONS).flatMap(([name, { title, of, label, options }]) => {
+    const chips = el("div", null, "chips");
+    chips.setAttribute("role", "group");
+    chips.setAttribute("aria-label", title);
+    options.forEach((option, i) => {
+      const count = shownNodes.filter((n) => of(n) === option).length, on = filters[name].has(option);
+      if (!count && !on) return;
+      const chip = el("button", `${label(option)} (${count})`);
+      chip.title = option != null && name === "cluster" ? `${data.clusters[option].join("、")} など` : "";
+      chip.dataset.chip = `${name}${i}`;
+      chip.setAttribute("aria-pressed", on);
+      chip.onclick = () => { if (on) filters[name].delete(option); else filters[name].add(option); rebuild(); };
+      chips.append(chip);
+    });
+    return [el("h3", name === "kind" ? `${title} (グラフのみ)` : title), chips];
+  }));
+  const active = Object.entries(filters).filter(([, set]) => set.size);
+  const reset = el("button", "絞り込みを解除");
+  reset.id = "reset";
+  reset.hidden = !active.length;
+  reset.onclick = () => { for (const set of Object.values(filters)) set.clear(); rebuild(); };
+  box.prepend(reset);
+  $("filters").firstElementChild.textContent = "絞り込み" + (active.length
+    ? ": " + active.map(([name, set]) => `${DIMENSIONS[name].title} ${set.size}件`).join("、") : "");
+  if (focus) box.querySelector(`[data-chip="${focus}"]`)?.focus();
+}
+function readColors() {
+  const css = getComputedStyle(document.documentElement);
+  for (const [key, name] of Object.entries({ seed: "ink", muted: "muted", axis: "axis", surface: "plane" })) {
+    colors[key] = css.getPropertyValue("--" + name).trim();
+  }
+  colors.slots = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => css.getPropertyValue("--c" + i).trim());
+}
+const tabs = [...$("tabs").children];
+function setMethod(name) {
+  method = name;
+  for (const tab of tabs) {
+    const on = tab.dataset.method === name;
+    tab.setAttribute("aria-selected", on);
+    tab.tabIndex = on ? 0 : -1;
+    if (on) $("list").setAttribute("aria-labelledby", tab.id);
+  }
+  $("explain").textContent = METHODS[name];
+  $("list").scrollTop = 0;
+  rebuild();
+}
+tabs.forEach((tab, i) => {
+  tab.onclick = () => setMethod(tab.dataset.method);
+  tab.onkeydown = (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const other = tabs[1 - i];
+    other.focus(); other.click();
+  };
+});
+$("search").oninput = () => { renderList(); draw(); };
+$("active").onchange = rebuild;
+$("color").onchange = () => { colorBy = $("color").value; renderLegend(); renderList(); renderDetail(); draw(); };
+$("filters").open = innerWidth > 760;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && selected) select(null); });
+matchMedia("(prefers-color-scheme: dark)").onchange = () => { readColors(); renderLegend(); renderList(); renderDetail(); draw(); };
+new ResizeObserver(() => {
+  width = canvas.clientWidth; height = canvas.clientHeight;
+  canvas.width = width * (devicePixelRatio || 1); canvas.height = height * (devicePixelRatio || 1);
+  draw();
+}).observe(canvas);
+
+$("title").textContent = `@${seed.acct} へのおすすめ`;
+const omitted = data.followingShown < data.followingTotal
+  ? ` / グラフのフォロー中は、つながりの多い${number(data.followingShown)}人だけを表示 (全${number(data.followingTotal)}人)` : "";
+$("summary").textContent = `${data.generated} 作成 / 収集済みの${number(data.accounts)}アカウント、${number(data.follows)}フォローから計算${omitted}`;
+readColors(); $("color").value = colorBy; setMethod(method);
+</script>
+</body>
+</html>
