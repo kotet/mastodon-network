@@ -1,6 +1,6 @@
 # fedinet
 
-fediverse のフォローグラフを集める CLI です。起点のアカウントのフォロー先と、その全員のフォロー先を、
+fediverse のフォローグラフを集める CLI です。起点のアカウントからフォロー先を幅優先でたどり、
 各ユーザーの所属サーバーから取得して SQLite に蓄積します。設計の背景は [docs/research.md](docs/research.md) にあります。
 
 ## 使い方
@@ -8,9 +8,13 @@ fediverse のフォローグラフを集める CLI です。起点のアカウ�
 ```sh
 uv sync
 uv run fedinet fetch @user@example.com --limit 10   # まず少人数で試す
-uv run fedinet fetch @user@example.com              # 残りを取得 (中断・再開可)
+uv run fedinet fetch @user@example.com              # Ctrl+C で止めるまで取得 (再開可)
 uv run fedinet status                               # 蓄積状況
 ```
+
+ホップ数の上限はなく、止めるまで範囲が広がり続けます。サーバー間は並列に進み、各サーバーの中では起点に
+近い人から取得します。全サーバーが同じホップを終えるまでは待たないため、全体では厳密なホップ順になりません。
+既定の間隔では、Mastodon のユーザー1人に1サーバーあたり2分以上かかります。
 
 起点のフォロー一覧が非公開の場合は、本人のアクセストークンが必要です。Mastodon の
 「ユーザー設定 → 開発 → 新規アプリ」で `read:accounts` だけを許可して作成し、環境変数で渡します。
@@ -22,10 +26,11 @@ read -rs FEDINET_TOKEN && export FEDINET_TOKEN
 
 ## サーバーへの配慮
 
-- 同じサーバーへは同時に1リクエスト、1秒以上の間隔 (`--interval`)
-- `robots.txt` で不許可、または `robots.txt` を確認できないサーバーへは60秒間隔 (`--slow-interval`)
+- 同じサーバーへは同時に1リクエスト、60秒以上の間隔 (`--interval`)
+- `robots.txt` で不許可、または `robots.txt` を確認できないサーバーへは1800秒間隔 (`--slow-interval`)
 - レート制限の残りが5%になったらリセットまで待機
-- 認証を求められたサーバーや、3人続けて失敗したサーバーは、その回の残りをスキップ
+- 認証を求められたサーバーや未対応のサーバーは `--max-age` の間、3人続けて失敗したサーバーは1日スキップ (再起動すると再試行)
+- 失敗した人は1日後に再試行
 
 ## データ
 
@@ -35,7 +40,7 @@ read -rs FEDINET_TOKEN && export FEDINET_TOKEN
 - `follows`: `source_id` が `target_id` をフォローしている
 - `fetches`: 取得状態。`ok` と `partial` の人だけ `follows` が揃っている (`partial` は一部のみ)
 
-30日 (`--max-age`) を過ぎた一覧は、次の `fetch` で取り直します。1人あたりの取得は約5,000件
+30日 (`--max-age`) を過ぎた一覧は、取り直します。1人あたりの取得は約5,000件
 (`--max-following`) で打ち切ります。
 
 ## 開発

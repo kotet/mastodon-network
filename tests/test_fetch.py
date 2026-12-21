@@ -71,6 +71,7 @@ def mastodon_user(web, host, user, pages, **extra):
 
 def run(db, work, *, max_following=5000, max_age=86400, clock=None, reports=None, **options):
     clock = clock or Clock()
+    options = {"interval": 1, "slow_interval": 60, **options}
 
     async def main():
         async with Client(clock=clock, sleep=clock.sleep, **options) as client:
@@ -87,6 +88,16 @@ def add(db, acct, host):
     return db.account(
         db.upsert_account(Account(acct=acct, uri=f"https://{host}/users/{acct.split('@')[0]}"))
     )
+
+
+async def crawl_from(crawler, *accounts):
+    """Crawl just these accounts, as followees of an already fetched seed."""
+    db = crawler.db
+    seed = add(db, "seed@seed.example", "seed.example")["id"]
+    db.begin(seed, "seed.example", None)
+    db.save_page(seed, [Account(acct=a["acct"], uri=a["uri"]) for a in accounts], None)
+    db.finish(seed, "ok")
+    await crawler.crawl(seed, len(accounts))
 
 
 def targets(db, acct):
@@ -129,8 +140,7 @@ def test_crawls_seed_then_followees_across_platforms(web, db):
 
     async def work(crawler):
         seed = await crawler.fetch_seed("me@one.example")
-        await crawler.fetch_all(crawler.due(seed))
-        assert crawler.due(seed) == []
+        await crawler.crawl(seed, 2)
 
     run(db, work)
     assert targets(db, "me@one.example") == {"bob@one.example", "mio@mk.example"}
@@ -214,7 +224,7 @@ def test_mastodon_states(web, db, extra, pages, state):
     server(web, "one.example", "mastodon")
     mastodon_user(web, "one.example", "bob", pages, **extra)
     account = add(db, "bob@one.example", "one.example")
-    run(db, lambda c: c.fetch_all([account]))
+    run(db, lambda c: crawl_from(c, account))
     assert db.fetch(account["id"])["state"] == state
 
 
@@ -235,7 +245,7 @@ def test_misskey_hidden_does_not_stop_host(web, db):
         httpx.Response(200, json=[]),
     ]
     people = [add(db, f"{u}@mk.example", "mk.example") for u in "ab"]
-    run(db, lambda c: c.fetch_all(people))
+    run(db, lambda c: crawl_from(c, *people))
     assert [db.fetch(p["id"])["state"] for p in people] == ["hidden", "ok"]
 
 
@@ -244,9 +254,118 @@ def test_unauthorized_skips_rest_of_host(web, db):
     route = web.get(url__startswith="https://gts.example/api/").respond(401)
     people = [add(db, f"{u}@gts.example", "gts.example") for u in "abc"]
     reports = []
-    run(db, lambda c: c.fetch_all(people), reports=reports)
+    run(db, lambda c: crawl_from(c, *people), reports=reports)
     assert route.call_count == 1
-    assert [r[1] for r in reports] == ["unauthorized"] * 3
+    assert [r[1] for r in reports] == ["unauthorized"]
+
+
+def chain(web, host, *users):
+    """Each user follows only the next one; the last follows nobody."""
+    server(web, host, "mastodon")
+    for user, following in zip(users, [*users[1:], None], strict=True):
+        mastodon_user(web, host, user, [[profile(following, host)] if following else []])
+
+
+def test_crawls_without_depth_limit_until_cancelled(web, db):
+    chain(web, "one.example", *"abcdef")
+    webfinger(web, "a@one.example", "https://one.example/users/a")
+    reports = []
+
+    async def work(crawler):
+        task = asyncio.create_task(crawler.crawl(await crawler.fetch_seed("a@one.example")))
+        async with asyncio.timeout(10):
+            while len(reports) < 5:  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
+        assert not task.done()  # keeps waiting for lists to expire
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    run(db, work, reports=reports)
+    assert [r[0][0] for r in reports] == list("bcdef")
+    assert [r[2].split()[0] for r in reports] == list("12345")
+
+
+def test_limit_resumes_where_it_stopped(web, db):
+    chain(web, "one.example", *"abcde")
+    webfinger(web, "a@one.example", "https://one.example/users/a")
+    reports = []
+
+    async def work(crawler):
+        await crawler.crawl(await crawler.fetch_seed("a@one.example"), 2)
+
+    for _ in range(3):  # the last run ends early: nobody is left
+        run(db, work, reports=reports)
+    assert [r[0][0] for r in reports] == list("bcde")
+
+
+def test_closest_account_on_a_host_goes_first(web, db):
+    server(web, "one.example", "mastodon")
+    webfinger(web, "a@one.example", "https://one.example/users/a")
+    follows = {"a": "bc", "b": "d", "c": "e", "d": "", "e": ""}
+    for user, following in follows.items():
+        mastodon_user(web, "one.example", user, [[profile(f, "one.example") for f in following]])
+    add(db, "d@one.example", "one.example")  # an older id must not beat a shorter distance
+    reports = []
+
+    async def work(crawler):
+        await crawler.crawl(await crawler.fetch_seed("a@one.example"), 4)
+
+    run(db, work, reports=reports)
+    assert {r[0][0] for r in reports[:2]} == {"b", "c"}
+
+
+def test_shorter_path_updates_distances_behind_it(db):
+    ids = {u: add(db, f"{u}@one.example", "one.example")["id"] for u in "abcdx"}
+
+    def follow(source, *names):
+        db.begin(ids[source], "one.example", None)
+        db.save_page(ids[source], [Account(acct=f"{n}@one.example") for n in names], None)
+        db.finish(ids[source], "ok")
+
+    def depths():
+        rows = db.conn.execute("SELECT account_id, depth FROM queue")
+        names = {i: u for u, i in ids.items()}
+        return {names[i]: depth for i, depth in rows}
+
+    for source, target in ("ab", "bc", "cd", "da"):
+        follow(source, target)
+    follow("a", "b", "x")
+    db.build_queue(ids["a"], 86400)
+    assert depths() == {"a": 0, "b": 1, "x": 1, "c": 2, "d": 3}
+    follow("a", "b", "x", "c")
+    assert db.expand(ids["a"]) == {"one.example"}
+    assert depths() == {"a": 0, "b": 1, "x": 1, "c": 1, "d": 2}
+
+
+def test_repeated_errors_pause_host_and_malformed_data_is_contained(web, db):
+    server(web, "bad.example", "mastodon")
+    server(web, "one.example", "mastodon")
+    web.get(url__startswith="https://bad.example/api/").respond(
+        json={"id": "1", "acct": 5, "uri": "x"}
+    )
+    mastodon_user(web, "one.example", "bob", [[]])
+    people = [add(db, f"{u}@bad.example", "bad.example") for u in "abcde"]
+    people.append(add(db, "bob@one.example", "one.example"))
+    reports = []
+    run(db, lambda c: crawl_from(c, *people), reports=reports)
+    assert sorted(r[1] for r in reports) == ["error"] * 3 + ["ok"]
+    assert db.fetch(people[4]["id"]) is None
+
+
+def test_robots_is_reloaded_daily(web, db):
+    robots = web.get("https://one.example/robots.txt").respond(404)
+    web.get("https://one.example/x").respond(200)
+    clock = Clock()
+
+    async def work(crawler):
+        for elapsed in (0, 80000, 90000):
+            clock.now = elapsed
+            await crawler.client.get("https://one.example/x")
+
+    run(db, work, clock=clock)
+    assert robots.call_count == 2
 
 
 def test_rate_limits_are_waited_out(web, db):
@@ -278,7 +397,7 @@ def test_token_only_goes_to_seed_host(web, db):
     mastodon_user(web, "two.example", "bob", [[]])
 
     async def work(crawler):
-        await crawler.fetch_all(crawler.due(await crawler.fetch_seed("me@one.example")))
+        await crawler.crawl(await crawler.fetch_seed("me@one.example"), 1)
 
     run(db, work, token="secret")
     sent = {c.request.url.host for c in web.calls if "authorization" in c.request.headers}
@@ -291,7 +410,7 @@ def test_token_only_goes_to_seed_host(web, db):
 )
 def test_refuses_non_public_hosts(web, db, uri):
     account = db.account(db.upsert_account(Account(acct="x@one.example", uri=uri)))
-    run(db, lambda c: c.fetch_all([account]))
+    run(db, lambda c: crawl_from(c, account))
     assert db.fetch(account["id"])["state"] == "unsupported"
     assert not web.calls
 

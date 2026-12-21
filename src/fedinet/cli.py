@@ -51,18 +51,20 @@ def fetch(
     acct: Annotated[str, typer.Argument(help="起点のアカウント (例: @user@example.com)")],
     db: DbOption = DEFAULT_DB,
     limit: Annotated[
-        int | None, typer.Option(min=1, help="今回取得するフォロー先の最大人数")
+        int | None, typer.Option(min=1, help="この人数を取得したら終了 (既定は無制限)")
     ] = None,
     max_age: Annotated[float, typer.Option(min=0, help="この日数を過ぎたら再取得")] = 30,
     max_following: Annotated[
         int, typer.Option(min=1, help="1人から取得する件数の目安の上限")
     ] = 5000,
-    interval: Annotated[float, typer.Option(min=0.5, help="同じサーバーへの間隔 (秒)")] = 1,
+    interval: Annotated[float, typer.Option(min=0.5, help="同じサーバーへの間隔 (秒)")] = 60,
     slow_interval: Annotated[
         float, typer.Option(min=10, help="robots.txt で不許可のサーバーへの間隔 (秒)")
-    ] = 60,
+    ] = 1800,
 ) -> None:
-    """起点のフォロー先と、その全員のフォロー先を取得します。中断しても続きから再開できます。
+    """起点からフォロー先を幅優先でたどり、Ctrl+C で止めるまで取得し続けます。
+
+    中断しても、同じコマンドで続きから再開できます。
 
     起点の一覧が非公開の場合は、環境変数 FEDINET_TOKEN に本人のアクセストークンを設定してください。
     """
@@ -129,14 +131,9 @@ async def _fetch(
                         )
                     console.print(hint)
                 raise typer.Exit(1) from None
-            due = crawler.due(seed_id)
-            targets = due[:limit]
-            progress.update(task, description="フォロー先", total=len(targets), completed=0)
-            await crawler.fetch_all(targets)
-    if not due:
-        console.print("すべて取得済みです。")
-    elif remaining := len(crawler.due(seed_id)):
-        console.print(f"未完了が {remaining} 人います。同じコマンドで続きを取得できます。")
+            progress.update(task, description="フォロー先", total=limit, completed=0)
+            await crawler.crawl(seed_id, limit)
+    console.print("終了しました。同じコマンドで続きを取得できます。")
 
 
 @app.command()
@@ -153,6 +150,7 @@ def status(db: DbOption = DEFAULT_DB) -> None:
 
     table = Table("状態", "人数")
     counts = dict(conn.execute("SELECT state, COUNT(*) FROM fetches GROUP BY state").fetchall())
+    counts["pending"] = accounts - sum(n for state, n in counts.items() if state != "pending")
     for state, label in LABELS.items():
         if state in counts:
             table.add_row(label, f"{counts[state]:,}")

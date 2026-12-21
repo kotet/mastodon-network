@@ -17,6 +17,7 @@ from .models import FetchFailed
 USER_AGENT = f"fedinet/{__version__}"
 MAX_ATTEMPTS = 4
 MAX_WAIT = 3600.0
+ROBOTS_MAX_AGE = 86400  # RFC 9309 asks not to use a cached copy for longer
 
 
 @dataclass
@@ -25,6 +26,7 @@ class HostState:
     last_request: float = float("-inf")
     blocked_until: float = float("-inf")
     robots: Protego | None = None  # None: not loaded
+    robots_loaded: float = float("-inf")
     robots_unreachable: bool = False
     announced: bool = False
 
@@ -69,8 +71,8 @@ class Client:
     def __init__(
         self,
         *,
-        interval: float = 1.0,
-        slow_interval: float = 60.0,
+        interval: float,
+        slow_interval: float,
         concurrency: int = 20,
         token: str | None = None,
         token_host: str | None = None,
@@ -105,7 +107,7 @@ class Client:
         if self.token and host == self.token_host:
             kwargs["headers"] = {"Authorization": f"Bearer {self.token}"}
         async with state.lock:
-            if state.robots is None:
+            if self.clock() - state.robots_loaded > ROBOTS_MAX_AGE:
                 await self._load_robots(host, state)
             interval = self._interval(host, state, url)
             for attempt in range(MAX_ATTEMPTS):
@@ -140,6 +142,7 @@ class Client:
     async def _load_robots(self, host: str, state: HostState) -> None:
         # RFC 9309: 4xx means no restrictions, an unreachable file means assume disallowed.
         text = ""
+        state.robots_unreachable = False
         try:
             response = await self._send(
                 state, self.interval, "GET", f"https://{host}/robots.txt", follow_redirects=True
@@ -150,6 +153,7 @@ class Client:
         except httpx.HTTPError:
             state.robots_unreachable = True
         state.robots = Protego.parse(text)
+        state.robots_loaded = self.clock()
 
     def _interval(self, host: str, state: HostState, url: str) -> float:
         assert state.robots is not None

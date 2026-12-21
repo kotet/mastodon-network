@@ -1,8 +1,10 @@
+import json
 import sqlite3
 import time
 from collections.abc import Iterable
 from dataclasses import astuple, fields
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .models import Account
 
@@ -47,6 +49,18 @@ PRAGMA user_version = 1;
 COMMIT;
 """
 
+# Who to fetch next. Distances depend on the seed, so this is rebuilt from `follows` on every run.
+QUEUE = """
+DROP TABLE IF EXISTS temp.queue;
+CREATE TEMP TABLE queue (
+    account_id INTEGER PRIMARY KEY,
+    host TEXT NOT NULL,
+    depth INTEGER NOT NULL,
+    due_at REAL NOT NULL
+);
+CREATE INDEX temp.queue_order ON queue(host, depth, account_id);
+"""
+
 COLUMNS = [f.name for f in fields(Account)]
 # A copy held by another server must not overwrite what the account's own server said.
 UPSERT = f"""
@@ -59,6 +73,14 @@ WHERE excluded.authoritative >= accounts.authoritative
 """
 
 
+def host_of(acct: str, uri: str | None) -> str:
+    try:
+        host = urlsplit(uri or "").netloc.lower()
+    except ValueError:
+        host = ""
+    return host or acct.rpartition("@")[2]
+
+
 class Database:
     def __init__(self, path: Path | str):
         self.conn = sqlite3.connect(path)
@@ -66,6 +88,7 @@ class Database:
         self.conn.execute("PRAGMA journal_mode = WAL")
         self.conn.execute("PRAGMA synchronous = NORMAL")
         self.conn.executescript(SCHEMA)
+        self.conn.create_function("host_of", 2, host_of, deterministic=True)
 
     def close(self) -> None:
         self.conn.close()
@@ -88,25 +111,70 @@ class Database:
             "SELECT * FROM fetches WHERE account_id = ?", (account_id,)
         ).fetchone()
 
-    def enqueue_followees(self, seed_id: int) -> None:
+    def build_queue(self, seed_id: int, max_age: float) -> None:
+        """Queue everyone reachable from the seed over the stored follows."""
+        self.max_age = max_age
+        self.conn.executescript(QUEUE)
+        seed = self.account(seed_id)
         with self.conn:
             self.conn.execute(
-                """INSERT OR IGNORE INTO fetches (account_id)
-                   SELECT target_id FROM follows WHERE source_id = ?""",
-                (seed_id,),
+                """INSERT INTO queue
+                   SELECT account_id, ?, 0, updated_at + ? FROM fetches WHERE account_id = ?""",
+                (host_of(seed["acct"], seed["uri"]), max_age, seed_id),
             )
+        self.expand(seed_id)
 
-    def due(self, seed_id: int, finished_before: float) -> list[sqlite3.Row]:
-        """The seed's followees that still need fetching, half-finished ones first."""
+    def expand(self, account_id: int) -> set[str]:
+        """Queue an account's followees, or move them closer; return the hosts affected.
+
+        A shorter path to someone already fetched also shortens the paths behind them.
+        """
+        depth = self.conn.execute(
+            "SELECT depth FROM queue WHERE account_id = ?", (account_id,)
+        ).fetchone()[0]
+        sources, hosts = [account_id], set()
+        with self.conn:
+            while sources:
+                depth += 1
+                rows = self.conn.execute(
+                    """INSERT INTO queue (account_id, host, depth, due_at)
+                       SELECT DISTINCT a.id, host_of(a.acct, a.uri), :depth,
+                              CASE WHEN q.state IN ('pending', 'in_progress', 'error')
+                                   THEN 0 ELSE COALESCE(q.updated_at + :max_age, 0) END
+                       FROM json_each(:sources) s
+                       CROSS JOIN follows f ON f.source_id = s.value
+                       CROSS JOIN accounts a ON a.id = f.target_id
+                       LEFT JOIN fetches q ON q.account_id = a.id
+                       WHERE NOT EXISTS (SELECT 1 FROM queue
+                                         WHERE account_id = f.target_id AND depth <= :depth)
+                       ON CONFLICT (account_id) DO UPDATE SET depth = excluded.depth
+                       RETURNING account_id, host""",
+                    {"depth": depth, "max_age": self.max_age, "sources": json.dumps(sources)},
+                ).fetchall()
+                sources = [row["account_id"] for row in rows]
+                hosts.update(row["host"] for row in rows)
+        return hosts
+
+    def due_hosts(self, now: float) -> list[str]:
+        """Hosts with someone to fetch, the closest to the seed first."""
+        rows = self.conn.execute(
+            "SELECT host FROM queue WHERE due_at <= ? GROUP BY host ORDER BY MIN(depth)", (now,)
+        )
+        return [row["host"] for row in rows]
+
+    def next_due(self, host: str, now: float) -> sqlite3.Row | None:
+        """The account on this host closest to the seed that needs fetching."""
         return self.conn.execute(
-            """SELECT a.* FROM follows f
-               JOIN accounts a ON a.id = f.target_id
-               JOIN fetches q ON q.account_id = a.id
-               WHERE f.source_id = ?
-                 AND (q.state IN ('pending', 'in_progress', 'error') OR q.updated_at < ?)
-               ORDER BY q.cursor IS NULL, a.id""",
-            (seed_id, finished_before),
-        ).fetchall()
+            """SELECT a.*, q.depth FROM queue q JOIN accounts a ON a.id = q.account_id
+               WHERE q.host = ? AND q.due_at <= ? ORDER BY q.depth, q.account_id LIMIT 1""",
+            (host, now),
+        ).fetchone()
+
+    def postpone(self, account_id: int, until: float) -> None:
+        with self.conn:
+            self.conn.execute(
+                "UPDATE queue SET due_at = ? WHERE account_id = ?", (until, account_id)
+            )
 
     def begin(self, account_id: int, api_host: str, reported: int | None) -> float:
         now = time.time()
